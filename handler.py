@@ -6,6 +6,7 @@ Job input (all optional except prompt and images):
     "prompt": "subject_definitions: ...",
     "images": [ {"name": "scene.png", "data": "<base64 or https URL>"}, ... ],   # up to 9, in <Picture N> order
     "audio":  {"name": "voice.wav", "data": "<base64 or https URL>"},            # optional reference voice
+    "audios": [ {"name": "a.wav", "data": "..."}, ... ],                          # optional, up to 3, in <Audio N> order
     "duration": 13,                      # seconds
     "seed": 123,                         # optional, random if missing
     "aspect_ratio": "9:16 (Portrait Widescreen)",
@@ -137,9 +138,19 @@ def build_workflow(inp):
         wf[REF_NODE]["inputs"].pop(f"ref_images.ref_image_{i}", None)
         wf.pop(IMAGE_NODES[i], None)
 
-    audio = inp.get("audio")
-    if audio:
-        wf[AUDIO_NODE]["inputs"]["audio"] = save_file(audio, "voice.wav")
+    audios = inp.get("audios") or ([inp["audio"]] if inp.get("audio") else [])
+    if len(audios) > 3:
+        raise ValueError("Maximum 3 reference audios")
+    if audios:
+        for i, a in enumerate(audios):
+            fname = save_file(a, f"voice{i}.wav")
+            if i == 0:
+                nid = AUDIO_NODE
+            else:
+                nid = str(950 + i)
+                wf[nid] = {"inputs": {"audio": fname}, "class_type": "LoadAudio"}
+            wf[nid]["inputs"]["audio"] = fname
+            wf[REF_NODE]["inputs"][f"ref_audios.ref_audio_{i}"] = [nid, 0]
     else:
         wf[REF_NODE]["inputs"].pop("ref_audios.ref_audio_0", None)
         wf.pop(AUDIO_NODE, None)
