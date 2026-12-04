@@ -15,6 +15,11 @@ volume:
   loras: loras/
 EOF
 
+nvidia-smi --query-gpu=name,driver_version --format=csv,noheader || true
+python -c "import torch; print('torch', torch.__version__, 'cuda', torch.version.cuda, 'available', torch.cuda.is_available())"
+# A cu130 build needs a CUDA 13 driver; without a GPU ComfyUI would silently run on the CPU, so exit and let RunPod replace the worker.
+python -c "import sys, torch; sys.exit(0 if torch.cuda.is_available() else 1)" || { echo "ERROR: CUDA not available (driver too old for cu130?)"; exit 1; }
+
 echo "Models dir: ${MODELS_DIR}"
 ls "${MODELS_DIR}" || echo "WARNING: models dir not found - check MODELS_DIR"
 cd /app && exec python -u handler.py

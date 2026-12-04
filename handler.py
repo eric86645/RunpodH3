@@ -19,9 +19,11 @@ Job input (all optional except prompt and images):
 """
 import base64
 import copy
+import importlib.util
 import json
 import os
 import random
+import shlex
 import subprocess
 import time
 import urllib.request
@@ -86,11 +88,25 @@ def apply_loras(wf, loras):
     wf[SWITCH_NODE]["inputs"]["on_true"] = [last, 0]
 
 
+def comfy_args():
+    """ComfyUI launch flags.
+    COMFY_SAGE=1 (default) adds --use-sage-attention when the sageattention package is installed;
+    ComfyUI falls back to pytorch attention per call if a sage kernel errors. COMFY_SAGE=0 turns it off.
+    COMFY_EXTRA_ARGS is appended as-is (e.g. "--highvram")."""
+    args = ["python", "main.py", "--listen", "127.0.0.1", "--port", "8188", "--disable-auto-launch"]
+    if os.environ.get("COMFY_SAGE", "1") == "1":
+        if importlib.util.find_spec("sageattention") is not None:
+            args.append("--use-sage-attention")
+        else:
+            print("COMFY_SAGE=1 but sageattention is not installed; using pytorch attention")
+    args += shlex.split(os.environ.get("COMFY_EXTRA_ARGS", ""))
+    return args
+
+
 def start_comfy():
-    subprocess.Popen(
-        ["python", "main.py", "--listen", "127.0.0.1", "--port", "8188", "--disable-auto-launch"],
-        cwd=COMFY_DIR,
-    )
+    args = comfy_args()
+    print("Starting ComfyUI:", " ".join(args))
+    subprocess.Popen(args, cwd=COMFY_DIR)
     for _ in range(600):
         try:
             urllib.request.urlopen(f"{COMFY}/system_stats", timeout=2)
@@ -184,7 +200,8 @@ def handler(job):
     except urllib.error.HTTPError as e:
         return {"error": e.read().decode()}
 
-    timeout = int(inp.get("timeout", 1500))
+    # 20-step runs at 0.92 MP / 15 s took ~25 min on cu128, so the old 1500 s default cut them off at the last step.
+    timeout = int(inp.get("timeout", os.environ.get("JOB_TIMEOUT", 3600)))
     start = time.time()
     while time.time() - start < timeout:
         hist = json.load(urllib.request.urlopen(f"{COMFY}/history/{prompt_id}"))
@@ -202,7 +219,13 @@ def handler(job):
                             return {"video_base64": b64, "filename": f["filename"]}
             return {"error": "Workflow finished but no mp4 was found", "outputs": entry.get("outputs")}
         time.sleep(2)
-    return {"error": "timeout"}
+    # Stop the run so it does not keep the GPU busy (and billed) after the job has already failed.
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"{COMFY}/interrupt", data=b"{}", method="POST",
+                                                      headers={"Content-Type": "application/json"}), timeout=10)
+    except Exception as e:
+        print("interrupt failed:", e)
+    return {"error": f"timeout after {timeout}s (ComfyUI run interrupted)"}
 
 
 start_comfy()
