@@ -15,9 +15,8 @@ RUN pip install --no-cache-dir --ignore-installed cryptography && pip install --
 # The build machine has no GPU, so the target architectures are given explicitly:
 # 10.0 = B200, 12.0 = RTX PRO 6000 Blackwell. Optional: if the build fails the image still builds and the
 # handler starts ComfyUI without it (COMFY_SAGE=0 on the endpoint also turns it off).
-ARG SAGE_COMMIT=eed55afe8c3213a2e32a7d6aec150fd79d6e49f5
 RUN (git clone https://github.com/thu-ml/SageAttention.git /tmp/sage \
-     && cd /tmp/sage && git checkout ${SAGE_COMMIT} \
+     && cd /tmp/sage && git checkout eed55afe8c3213a2e32a7d6aec150fd79d6e49f5 \
      && TORCH_CUDA_ARCH_LIST="10.0;12.0" EXT_PARALLEL=2 MAX_JOBS=4 NVCC_APPEND_FLAGS="--threads 2" \
         pip install --no-cache-dir --no-build-isolation . \
      && python -c "import sageattention, importlib.metadata as m; print('sageattention', m.version('sageattention'))") \
