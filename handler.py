@@ -12,6 +12,8 @@ Job input (all optional except prompt and images):
     "aspect_ratio": "9:16 (Portrait Widescreen)",
     "megapixels": 0.4,
     "turbo": true,                       # true = 4-step lightning LoRA (fast), false = 20 steps
+    "steps": 20,                         # optional: 4 / 8 / 12 / 16 / 20 (any 2-40). 4 = Turbo path (lightning + LoRAs);
+                                         # anything else = full model, no LoRAs, that many steps. Overrides "turbo".
     "nsfw_lora": false,                  # legacy: HMNSFW LoRA on/off (ignored when "loras" is given)
     "loras": [ {"name": "h3-realism-people-t2v-i2v-r2v", "strength": 0.5}, ... ]   # optional; LoRAs not listed are OFF
   }
@@ -46,6 +48,8 @@ DURATION_NODE = "132"
 SEED_NODE = "129"
 RES_NODE = "115"
 TURBO_NODE = "146"
+STEPS_FULL_NODE = "143"   # Int (Full): sampler steps when turbo is off (workflow default 20)
+TURBO_STEPS = 4           # Int (Lightning LoRA) node 144 is fixed at 4
 NSFW_NODE = "148"
 REALISM_NODE = "147"
 SWITCH_NODE = "141"
@@ -175,7 +179,16 @@ def build_workflow(inp):
     wf[SEED_NODE]["inputs"]["noise_seed"] = int(inp.get("seed", random.randint(0, 2**50)))
     wf[RES_NODE]["inputs"]["aspect_ratio"] = inp.get("aspect_ratio", wf[RES_NODE]["inputs"]["aspect_ratio"])
     wf[RES_NODE]["inputs"]["megapixels"] = float(inp.get("megapixels", wf[RES_NODE]["inputs"]["megapixels"]))
-    wf[TURBO_NODE]["inputs"]["value"] = bool(inp.get("turbo", True))
+    turbo = bool(inp.get("turbo", True))
+    if inp.get("steps") not in (None, ""):
+        # "steps" wins over "turbo": 4 steps = the Turbo path, any other count = full model with that many steps.
+        steps = int(inp["steps"])
+        if not 2 <= steps <= 40:
+            raise ValueError(f"steps must be 2-40, got {steps}")
+        turbo = steps == TURBO_STEPS
+        if not turbo:
+            wf[STEPS_FULL_NODE]["inputs"]["value"] = steps
+    wf[TURBO_NODE]["inputs"]["value"] = turbo
     # In the workflow the switch node 141 picks the NSFW-LoRA model when TURBO is true.
     # Keep behaviour explicit: turbo=true uses the lightning+realism(+nsfw) chain.
     # nsfw_lora=false keeps the HMNSFW LoRA at strength 0 so it has no effect.
