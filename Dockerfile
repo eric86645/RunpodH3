@@ -10,8 +10,8 @@ RUN git clone --depth 1 https://github.com/comfyanonymous/ComfyUI /comfyui
 WORKDIR /comfyui
 RUN pip install --no-cache-dir --ignore-installed cryptography && pip install --no-cache-dir -r requirements.txt runpod requests
 
-# SageAttention (Triton kernels). Optional: if it fails to install, the handler starts ComfyUI without it.
-RUN pip install --no-cache-dir sageattention==1.0.6 || echo "sageattention not installed; continuing without it"
+# No SageAttention: 1.0.6 (Triton) hits "illegal memory access" on the RTX PRO 6000 Blackwell and aborts ComfyUI.
+# The handler only adds --use-sage-attention when the package is importable, so ComfyUI uses PyTorch attention.
 
 COPY handler.py workflow_api.json start.sh /app/
 RUN chmod +x /app/start.sh
